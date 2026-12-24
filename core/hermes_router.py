@@ -23,6 +23,15 @@ USAGE
 
 import re
 
+# ── Free AI (no key needed — Cloudflare Workers AI) ───────────────────────────
+try:
+    from core.free_ai import FreeAI as _FreeAI
+    _free_ai = _FreeAI()
+    _FREE_AI_AVAILABLE = True
+except Exception:
+    _free_ai = None
+    _FREE_AI_AVAILABLE = False
+
 # ── Task type keywords ────────────────────────────────────────────────────────
 _TASK_MAP = {
     "code": [
@@ -89,11 +98,25 @@ class HermesRouter:
     # ── Public API ─────────────────────────────────────────────────────────────
 
     def ask(self, query: str) -> str:
-        """Route query to best available provider. Returns answer string."""
+        """Route query to best available provider. FREE AI first, then paid."""
         task = self._classify(query)
         self._last_task = task
-        order = self._build_order(task)
 
+        # 1. Try Free AI first (Cloudflare Workers AI — no key needed)
+        if _FREE_AI_AVAILABLE and _free_ai:
+            try:
+                from core.free_ai import CODE_MODEL, CREATIVE_MODEL
+                model = CODE_MODEL if task == "code" else \
+                        CREATIVE_MODEL if task == "creative" else None
+                result = _free_ai.chat(query, model=model) if model else _free_ai.chat(query)
+                if result and not result.startswith("JARVIS [Offline]") and not result.startswith("JARVIS [Free AI Error]"):
+                    self._last_provider = "Cloudflare Free AI"
+                    return result
+            except Exception as e:
+                print(f"[HermesRouter] Free AI failed: {e}")
+
+        # 2. Fall back to paid providers in priority order
+        order = self._build_order(task)
         for provider in order:
             try:
                 result = self._call(provider, query)
@@ -104,17 +127,19 @@ class HermesRouter:
                 print(f"[HermesRouter] {provider} failed: {e}")
                 continue
 
-        # Hard fallback: brain's own offline logic
+        # 3. Offline brain
         self._last_provider = "Offline"
         return self.brain.rule_based_ai(query) if hasattr(self.brain, "rule_based_ai") else \
-               "JARVIS offline — no API key available."
+               "JARVIS offline — no connection available."
 
     def status(self) -> dict:
         """Return last routing decision for display in panel."""
+        free_status = _free_ai.status() if _FREE_AI_AVAILABLE and _free_ai else {"online": False}
         return {
-            "task":     self._last_task,
-            "provider": self._last_provider,
+            "task":      self._last_task,
+            "provider":  self._last_provider,
             "available": self._available(),
+            "free_ai":   free_status,
         }
 
     # ── Internal helpers ───────────────────────────────────────────────────────
