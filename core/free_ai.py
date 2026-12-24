@@ -27,10 +27,10 @@ import os
 API_BASE = "https://omniwork-arena-api.omniwork-arena-api.workers.dev"
 FREE_CHAT_URL = f"{API_BASE}/api/v1/ai/free-chat"
 
-DEFAULT_MODEL  = "@cf/meta/llama-3.1-8b-instruct"
-FAST_MODEL     = "@cf/meta/llama-3.1-8b-instruct"
-CODE_MODEL     = "@cf/qwen/qwen1.5-7b-chat"
-CREATIVE_MODEL = "@cf/mistral/mistral-7b-instruct-v0.1"
+DEFAULT_MODEL  = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+FAST_MODEL     = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+CODE_MODEL     = "@cf/qwen/qwen2.5-coder-7b-instruct"
+CREATIVE_MODEL = "@cf/mistral/mistral-7b-instruct-v0.2"
 
 JARVIS_SYSTEM = (
     "You are JARVIS, an Iron Man style AI assistant created by Asif. "
