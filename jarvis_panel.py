@@ -1,19 +1,11 @@
 import os
 import sys
 
-# Self-elevation check
-if sys.platform == 'win32':
-    import ctypes
-    if ctypes.windll.shell32.IsUserAnAdmin() == 0:
-        try:
-            print("[ROOT] Requesting root (admin) privileges...", flush=True)
-            ret = ctypes.windll.shell32.ShellExecuteW(
-                None, "runas", sys.executable, " ".join(f'"{a}"' for a in sys.argv), None, 1
-            )
-            if int(ret) > 32:
-                sys.exit(0)
-        except Exception as e:
-            print(f"[ROOT] Elevation failed: {e}", flush=True)
+# Always lock working directory & sys.path to JARVIS-AI folder
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+os.chdir(BASE_DIR)
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
 
 import threading
 import math
@@ -261,14 +253,15 @@ class AntigravityCore(ctk.CTkCanvas):
         super().__init__(master, highlightthickness=0, bg="#02050A", **kwargs)
         self.state = "idle"
         self.emotion = "neutral"
-        self.anim = 0
+        self.anim = 0.0
         self.scale = 1.0
         self.raw_img = None
         self.img = None
+        self._state_raw_imgs = {}
+        self._state_tk_imgs = {}
         self._blink_until = 0.0
         self._next_blink_at = 0.0
         self._mouth_phase = 0.0
-        import time
         self.boot_flash_until = time.time() + 1.5
         self.load_avatar()
         self.run_anim()
@@ -277,202 +270,173 @@ class AntigravityCore(ctk.CTkCanvas):
         self.emotion = str(emotion).lower()
 
     def load_avatar(self):
+        """Load 2D PNG avatar sprites for idle, listening, thinking, and speaking states."""
+        state_files = {
+            "idle": _resolve("jarvis_face_2d_idle.png"),
+            "listening": _resolve("jarvis_face_2d_listen.png"),
+            "speaking": _resolve("jarvis_face_2d_talk.png"),
+            "thinking": _resolve("jarvis_face_2d_think.png"),
+        }
+        self._state_raw_imgs = {}
+        self._state_tk_imgs = {}
+
+        # Load base fallback image
         try:
-            path = FACE_IMAGE_PATH
-            if os.path.exists(path):
-                self.raw_img = Image.open(path).convert("RGBA")
-                self.update_image()
+            if os.path.exists(FACE_IMAGE_PATH):
+                self.raw_img = Image.open(FACE_IMAGE_PATH).convert("RGBA")
             else:
                 self.raw_img = None
-                self.img = None
         except Exception:
             self.raw_img = None
-            self.img = None
+
+        for st, fpath in state_files.items():
+            try:
+                if os.path.exists(fpath):
+                    self._state_raw_imgs[st] = Image.open(fpath).convert("RGBA")
+                elif self.raw_img is not None:
+                    self._state_raw_imgs[st] = self.raw_img
+            except Exception:
+                if self.raw_img is not None:
+                    self._state_raw_imgs[st] = self.raw_img
+
+        if self.raw_img is None and "idle" in self._state_raw_imgs:
+            self.raw_img = self._state_raw_imgs["idle"]
+
+        self.update_image()
 
     def update_image(self):
-        if self.raw_img is None:
+        base_size = 216
+        pulse = 4 if self.state == "speaking" else 2
+        s = int(base_size + pulse * math.sin(self.anim * 3.0))
+        st = self.state if self.state in self._state_raw_imgs else "idle"
+        src = self._state_raw_imgs.get(st, self.raw_img)
+        if src is None:
             self.img = None
             return
-        s = int(220 + 10 * math.sin(self.anim * 3))
-        resized = self.raw_img.resize((s, s), Image.Resampling.LANCZOS)
-        self.img = ImageTk.PhotoImage(resized)
+        cache_key = (st, s)
+        cached = self._state_tk_imgs.get(cache_key)
+        if cached is None:
+            if len(self._state_tk_imgs) > 40:
+                self._state_tk_imgs.clear()
+            resized = src.resize((s, s), Image.Resampling.LANCZOS)
+            cached = ImageTk.PhotoImage(resized)
+            self._state_tk_imgs[cache_key] = cached
+        self.img = cached
 
     def set_state(self, state):
-        self.state = state
+        self.state = (state or "idle").strip().lower()
 
     def draw(self):
         self.delete("all")
         cx, cy = 150, 150
-        
+        persp_y = 0.88
+
         # 0. Premium pulsing Cyber Cyan HUD Ring during booting
-        is_booting = time.time() < getattr(self, 'boot_flash_until', 0.0)
+        is_booting = time.time() < getattr(self, "boot_flash_until", 0.0)
         if is_booting:
             self.configure(bg="#02050A")
             p = 100 + 15 * math.sin(time.time() * 8)
-            self.create_oval(cx-p, cy-p*persp_y, cx+p, cy+p*persp_y, outline="#00F3FF", width=2)
+            self.create_oval(cx - p, cy - p * persp_y, cx + p, cy + p * persp_y, outline="#00F3FF", width=2)
             self.create_text(cx, cy, text="INITIALIZING JARVIS...", fill="#00F3FF", font=("Courier New", 14, "bold"))
             return
         else:
             self.configure(bg="#02050A")
 
-        # Determine Color based on state and emotion
-        color = "#00FF41" # Neon Green (Idle)
+        # Determine HUD accent color based on state and emotion
+        color = "#00F3FF"  # Cyber Cyan (Idle)
         if self.emotion == "happy":
-            color = "#00FF41" # Neon Green
+            color = "#00FF88"
         elif self.emotion == "sad":
-            color = "#0033FF" # Deep Blue
+            color = "#3388FF"
         elif self.emotion == "angry":
-            color = "#FF0000" # Crimson Red
+            color = "#FF3131"
         elif self.emotion == "excited":
-            color = "#FF00FF" # Magenta
+            color = "#FF00FF"
         elif self.emotion == "surprised":
-            color = "#00FFFF" # Cyan
+            color = "#00FFFF"
 
-        if self.state == "listening": color = "#00F3FF" # Cyan override
-        elif self.state == "thinking": color = "#FFD700" # Gold override
+        if self.state == "listening":
+            color = "#00FFB4"
+        elif self.state == "thinking":
+            color = "#FFD700"
+        elif self.state == "speaking":
+            color = "#FF3131"
 
-        # 1. Digital Matrix Rain (Background)
-        import random
-        for _ in range(15):
-            x = random.randint(0, 300)
-            y = (self.anim * 200 + random.randint(0, 300)) % 300
-            char = random.choice("01$#@!%^&*")
-            self.create_text(x, y, text=char, fill="#002200", font=("Courier New", 10))
+        # 1. Outer Pulsing HUD Rings
+        p1 = 118 + 6 * math.sin(self.anim * 2.0)
+        p2 = 132 + 4 * math.cos(self.anim * 1.5)
+        p3 = 143 + 3 * math.sin(self.anim * 3.5)
 
-        # Perspective Scaling
-        persp_y = 0.85
-        
-        # Outer Pulsing HUD Rings
-        p1 = 120 + 10 * math.sin(self.anim * 2)
-        p2 = 135 + 5 * math.cos(self.anim * 1.5)
-        p3 = 145 + 3 * math.sin(self.anim * 4)
-        
-        self.create_oval(cx-p1, cy-p1*persp_y, cx+p1, cy+p1*persp_y, outline=color, width=1, dash=(2, 4))
-        self.create_oval(cx-p2, cy-p2*persp_y, cx+p2, cy+p2*persp_y, outline=color, width=2)
-        self.create_oval(cx-p3, cy-p3*persp_y, cx+p3, cy+p3*persp_y, outline=color, width=1)
+        self.create_oval(cx - p1, cy - p1 * persp_y, cx + p1, cy + p1 * persp_y, outline=color, width=1, dash=(2, 4))
+        self.create_oval(cx - p2, cy - p2 * persp_y, cx + p2, cy + p2 * persp_y, outline=color, width=2)
+        self.create_oval(cx - p3, cy - p3 * persp_y, cx + p3, cy + p3 * persp_y, outline=color, width=1)
 
-        # Glitch Effect
-        if random.random() > 0.95:
-            gy = random.randint(50, 250)
-            self.create_line(cx-150, gy, cx+150, gy, fill=color, width=1)
+        # Rotating Cyber Arcs
+        start_ang = (self.anim * 55) % 360
+        self.create_arc(cx - 125, cy - 125 * persp_y, cx + 125, cy + 125 * persp_y, outline=color, width=3, start=start_ang, extent=55, style="arc")
+        self.create_arc(cx - 125, cy - 125 * persp_y, cx + 125, cy + 125 * persp_y, outline=color, width=3, start=start_ang + 180, extent=55, style="arc")
 
-        # Scanning Beam
-        scan_y = cy - 150 + (self.anim * 100 % 300)
-        if 0 < scan_y < 300:
-            self.create_line(cx-140, scan_y, cx+140, scan_y, fill=color, width=1, dash=(1, 1))
-
-        # Rotating Arcs
-        start_ang = (self.anim * 50) % 360
-        self.create_arc(cx-110, cy-110*persp_y, cx+110, cy+110*persp_y, outline=color, width=3, start=start_ang, extent=60, style="arc")
-        self.create_arc(cx-110, cy-110*persp_y, cx+110, cy+110*persp_y, outline=color, width=3, start=start_ang+180, extent=60, style="arc")
-        
         # Orbital Data Nodes
         for i in range(8):
-            ang = (self.anim * 0.8) + (i * 45 * (math.pi/180))
-            r = 150 + 5 * math.sin(self.anim * 3 + i)
+            ang = (self.anim * 0.7) + (i * 45 * (math.pi / 180))
+            r = 144 + 4 * math.sin(self.anim * 3 + i)
             x, y = cx + r * math.cos(ang), cy + r * math.sin(ang) * persp_y
-            self.create_oval(x-2, y-2, x+2, y+2, fill=color, outline=color)
-            if i % 2 == 0:
-                self.create_line(cx + (r-30)*math.cos(ang), cy + (r-30)*math.sin(ang)*persp_y, x, y, fill=color, width=1)
+            self.create_oval(x - 2, y - 2, x + 2, y + 2, fill=color, outline=color)
 
-        # Draw Face
+        # 2. Draw 2D PNG Avatar Sprite (clean, unobstructed!)
         if self.img:
-            off_y = 5 * math.sin(self.anim * 2)
+            off_y = 3.5 * math.sin(self.anim * 2.0)
             self.create_image(cx, cy + off_y, image=self.img)
             self._draw_face_overlays(cx, cy + off_y, color)
         else:
             self.create_text(cx, cy, text="NO_FACE", fill=color, font=("Courier New", 20, "bold"))
 
     def _draw_face_overlays(self, cx, cy, color):
-        now = time.time()
-        blinking = False
-        
-        # Blinking enabled only for non-extreme emotions
-        if self.emotion not in ["surprised", "excited"]:
-            if self._next_blink_at <= 0.0:
-                self._next_blink_at = now + 2.5 + (2.5 * abs(math.sin(self.anim * 0.37)))
-            if now >= self._next_blink_at:
-                self._blink_until = now + 0.12
-                self._next_blink_at = now + 2.5 + (3.5 * abs(math.sin(self.anim * 0.51)))
-            blinking = now < self._blink_until
+        """Clean 2D HUD voice equalizer & status indicator around the 2D PNG avatar."""
+        # Subtle cyber scanline shimmer
+        scan_y = cy - 95 + (self.anim * 85 % 190)
+        self.create_line(cx - 82, scan_y, cx + 82, scan_y, fill=color, width=1, dash=(2, 6))
 
-        eye_y = cy - 25
-        left_eye_x = cx - 38
-        right_eye_x = cx + 38
-        w = 4
+        # Dynamic 2D Audio Equalizer Waveform at bottom rim when speaking/listening/thinking
+        if self.state in ("speaking", "listening", "thinking"):
+            self._mouth_phase += 0.35 if self.state == "speaking" else 0.18
+            bar_count = 13
+            spacing = 9
+            start_x = cx - ((bar_count - 1) * spacing) / 2.0
+            base_y = cy + 96
+            for i in range(bar_count):
+                center_weight = 1.0 - abs(i - (bar_count - 1) / 2.0) / ((bar_count - 1) / 2.0 + 0.5)
+                if self.state == "speaking":
+                    amp = 4 + 16 * center_weight * (0.5 + 0.5 * math.sin(self._mouth_phase * 1.4 + i * 0.75))
+                elif self.state == "listening":
+                    amp = 3 + 10 * center_weight * (0.5 + 0.5 * math.sin(self._mouth_phase + i * 0.5))
+                else:
+                    amp = 3 + 7 * (0.5 + 0.5 * math.sin(self._mouth_phase * 1.2 + i * 0.9))
+                bx = start_x + i * spacing
+                self.create_line(bx, base_y - amp, bx, base_y + amp * 0.4, fill=color, width=3)
 
-        # Eyes Drawing
-        if blinking:
-            self.create_line(left_eye_x - 14, eye_y, left_eye_x + 14, eye_y, fill=color, width=w)
-            self.create_line(right_eye_x - 14, eye_y, right_eye_x + 14, eye_y, fill=color, width=w)
-        else:
-            if self.emotion == "happy":
-                self.create_arc(left_eye_x - 12, eye_y - 6, left_eye_x + 12, eye_y + 10, start=20, extent=140, style="arc", outline=color, width=w)
-                self.create_arc(right_eye_x - 12, eye_y - 6, right_eye_x + 12, eye_y + 10, start=20, extent=140, style="arc", outline=color, width=w)
-            elif self.emotion == "sad":
-                self.create_line(left_eye_x - 12, eye_y - 4, left_eye_x + 12, eye_y + 4, fill=color, width=w)
-                self.create_line(right_eye_x - 12, eye_y + 4, right_eye_x + 12, eye_y - 4, fill=color, width=w)
-            elif self.emotion == "angry":
-                self.create_line(left_eye_x - 12, eye_y + 4, left_eye_x + 12, eye_y - 4, fill=color, width=w)
-                self.create_line(right_eye_x - 12, eye_y - 4, right_eye_x + 12, eye_y + 4, fill=color, width=w)
-                self.create_line(left_eye_x - 15, eye_y - 12, left_eye_x + 10, eye_y - 5, fill=color, width=w+1)
-                self.create_line(right_eye_x - 10, eye_y - 5, right_eye_x + 15, eye_y - 12, fill=color, width=w+1)
-            elif self.emotion == "surprised":
-                self.create_oval(left_eye_x - 11, eye_y - 11, left_eye_x + 11, eye_y + 11, outline=color, width=w)
-                self.create_oval(right_eye_x - 11, eye_y - 11, right_eye_x + 11, eye_y + 11, outline=color, width=w)
-            elif self.emotion == "excited":
-                self.create_line(left_eye_x - 8, eye_y - 8, left_eye_x + 8, eye_y + 8, fill=color, width=w)
-                self.create_line(left_eye_x + 8, eye_y - 8, left_eye_x - 8, eye_y + 8, fill=color, width=w)
-                self.create_line(right_eye_x - 8, eye_y - 8, right_eye_x + 8, eye_y + 8, fill=color, width=w)
-                self.create_line(right_eye_x + 8, eye_y - 8, right_eye_x - 8, eye_y + 8, fill=color, width=w)
-            else:
-                self.create_oval(left_eye_x - 10, eye_y - 6, left_eye_x + 10, eye_y + 6, outline=color, width=w)
-                self.create_oval(right_eye_x - 10, eye_y - 6, right_eye_x + 10, eye_y + 6, outline=color, width=w)
-                px = 2.5 * math.sin(self.anim * 1.2)
-                py = 1.5 * math.sin(self.anim * 0.9)
-                self.create_oval(left_eye_x - 3 + px, eye_y - 3 + py, left_eye_x + 3 + px, eye_y + 3 + py, fill=color, outline="")
-                self.create_oval(right_eye_x - 3 + px, eye_y - 3 + py, right_eye_x + 3 + px, eye_y + 3 + py, fill=color, outline="")
-
-        # Mouth Drawing
-        mouth_y = cy + 45
-        mouth_w = 48
-        if self.state == "speaking":
-            self._mouth_phase += 0.25
-            open_amt = 6 + 8 * (0.5 + 0.5 * math.sin(self._mouth_phase))
-        elif self.state == "listening":
-            open_amt = 4
-        else:
-            open_amt = 2.0
-
-        if self.emotion == "happy":
-            self.create_arc(cx - 24, mouth_y - 12, cx + 24, mouth_y + 8, start=190, extent=160, style="arc", outline=color, width=w)
-        elif self.emotion == "sad":
-            self.create_arc(cx - 24, mouth_y + 2, cx + 24, mouth_y + 22, start=10, extent=160, style="arc", outline=color, width=w)
-        elif self.emotion == "angry":
-            self.create_line(cx - 20, mouth_y, cx + 20, mouth_y, fill=color, width=w)
-        elif self.emotion == "surprised":
-            self.create_oval(cx - 10, mouth_y - 10, cx + 10, mouth_y + 10, outline=color, width=w)
-        elif self.emotion == "excited":
-            self.create_arc(cx - 24, mouth_y - 12, cx + 24, mouth_y + 12, start=180, extent=180, style="chord", fill=color, outline=color)
-        else:
-            x1, y1 = cx - mouth_w / 2, mouth_y - open_amt / 2
-            x2, y2 = cx + mouth_w / 2, mouth_y + open_amt / 2
-            self.create_oval(x1, y1, x2, y2, outline=color, width=w)
-            if self.state == "speaking":
-                self.create_line(cx - 10, mouth_y, cx + 10, mouth_y, fill=color, width=w)
+        # Clean HUD status pill label at bottom
+        label_map = {
+            "idle": "2D CORE :: ONLINE",
+            "listening": "2D CORE :: LISTENING",
+            "thinking": "2D CORE :: THINKING",
+            "speaking": "2D CORE :: SPEAKING",
+        }
+        status_txt = label_map.get(self.state, "2D CORE :: ONLINE")
+        self.create_text(cx, cy + 126, text=status_txt, fill=color, font=("Courier New", 9, "bold"))
 
     def run_anim(self):
         try:
             self.anim += 0.05
-            if self.anim % 0.2 < 0.05:
+            if self.anim % 0.15 < 0.05:
                 self.update_image()
             self.draw()
         except Exception:
             pass
         finally:
             try:
-                if not hasattr(self, '_is_destroying') or not self._is_destroying:
-                    self.after(30, self.run_anim)
+                if not hasattr(self, "_is_destroying") or not self._is_destroying:
+                    self.after(33, self.run_anim)
             except Exception:
                 pass
 
@@ -2652,13 +2616,15 @@ class JarvisAntigravity(ctk.CTk):
             if self.face3d:
                 self.face3d.set_state("idle")
 
-            # Restart only if still in continuous mode — button update করো না এখানে
+            # Restart only if still in continuous mode — responsive 350ms cadence (no sluggish 1s lag)
             if getattr(self, 'continuous_listening', False) and getattr(self, 'mic_enabled', True):
                 err = getattr(self.voice, "last_error", "")
                 if err and any(w in err for w in ["Microphone", "blocked", "denied", "OSError", "device", "Device"]):
                     delay = 5000
+                elif getattr(self.voice, "is_speaking", False):
+                    delay = 700
                 else:
-                    delay = 1000
+                    delay = 350
                 self.after(delay, self._restart_mic_if_continuous)
 
     def _restart_mic_if_continuous(self):
@@ -2833,30 +2799,39 @@ class JarvisAntigravity(ctk.CTk):
                 return " ".join(meaningful_words)
             return ""
 
-        # YouTube smart routing (also catch "browsere youtube" patterns)
-        if ("youtube" in q or "ইউটিউব" in q or "youtu" in q) and q.strip() not in ["you", "your", "to", "too"]:
+        # Common-sense guard: NEVER hijack a general question into a browser/system command!
+        try:
+            from core.common_sense import common_sense as _cs_norm
+            _is_question = _cs_norm.is_question_not_command(q)
+            _has_action = _cs_norm.has_action_intent(q)
+        except Exception:
+            _is_question = False
+            _has_action = True
+
+        # YouTube smart routing — ONLY when user expresses action/search intent (not casual questions)
+        if not _is_question and ("youtube" in q or "ইউটিউব" in q or "youtu" in q) and (_has_action or len(q.split()) <= 4) and q.strip() not in ["you", "your", "to", "too"]:
             term = _extract_search_term(q, ["youtube", "ইউটিউব", "youtu"])
             if term:
                 url = "https://www.youtube.com/results?search_query=" + _up.quote(term)
                 self.after(0, lambda u=url: _open_url(u))
-                self.after(0, lambda: self.log("JARVIS", f"YouTube e '{term}' সার্চ করছি, স্যার!"))
+                self.after(0, lambda: self.log("JARVIS", f"YouTube-এ '{term}' সার্চ করছি।"))
             else:
                 url = "https://www.youtube.com"
                 self.after(0, lambda u=url: _open_url(u))
-                self.after(0, lambda: self.log("JARVIS", "YouTube open korchi, sir!"))
+                self.after(0, lambda: self.log("JARVIS", "YouTube ওপেন করছি।"))
             return "__HANDLED__"
 
-        # Google smart routing
-        if "google" in q or "গুগল" in q:
+        # Google smart routing — ONLY with explicit search/open intent (never hijacks "Google নিয়ে একটা প্রশ্ন")
+        if not _is_question and ("google" in q or "গুগল" in q) and _has_action:
             term = _extract_search_term(q, ["google", "গুগল"])
             if term:
                 url = "https://www.google.com/search?q=" + _up.quote(term)
                 self.after(0, lambda u=url: _open_url(u))
-                self.after(0, lambda: self.log("JARVIS", f"Google e '{term}' সার্চ করছি, স্যার!"))
+                self.after(0, lambda: self.log("JARVIS", f"Google-এ '{term}' সার্চ করছি।"))
             else:
                 url = "https://www.google.com"
                 self.after(0, lambda u=url: _open_url(u))
-                self.after(0, lambda: self.log("JARVIS", "Google open korchi, sir!"))
+                self.after(0, lambda: self.log("JARVIS", "Google ওপেন করছি।"))
             return "__HANDLED__"
 
         # Chrome / Browser open — only when user explicitly asks for browser
@@ -2907,32 +2882,33 @@ class JarvisAntigravity(ctk.CTk):
                 self.after(0, lambda: self.log("JARVIS", "Windows System Settings opened, sir."))
             return "__HANDLED__"
 
-        # Aliases
+        # Aliases — Common-sense guarded! Only trigger system aliases on short commands
+        # OR explicit action intent, NEVER when the user is asking a normal question!
         aliases = {
-            "clean":      ("ক্লিন", "পরিষ্কার", "সাফ"),
-            "workspace":  ("ওয়ার্কস্পেস", "কাজ শুরু"),
-            "screenshot": ("স্ক্রিনশট", "স্ক্রিন শট", "ছবি তোলো"),
-            "screenrecord": ("স্ক্রিন রেকর্ড", "রেকর্ড", "ভিডিও রেকর্ড", "record screen", "screen record"),
-            "disk":       ("ডিস্ক", "স্টোরেজ"),
-            "battery":    ("ব্যাটারি", "চার্জ"),
-            "processes":  ("প্রসেস", "চলমান"),
-            "memory":     ("মেমরি", "ram"),
-            "taskmgr":    ("টাস্ক ম্যানেজার",),
-            "wifi":       ("ওয়াইফাই", "ওয়াই ফাই"),
-            "users":      ("ইউজার", "ব্যবহারকারী"),
-            "devices":    ("ডিভাইস", "যন্ত্র"),
-            "router":     ("রাউটার",),
-            "mobile":     ("মোবাইল", "atom", "atom 5"),
-            "android":    ("এন্ড্রয়াড", "android"),
-            "kali":       ("কালি", "কাল হোস্ট", "kali mode"),
-            "virus":      ("ভাইরাস",),
-            "call":       ("ফোন কল", "কল করো"),
-            "monitor":    ("মনিটর",),
-            "sing":       ("গান গাও", "গান সোনাও", "গান শোনাও", "sing song", "sing a song"),
-            "play":       ("প্লে", "মিউজিক চালাও", "গান চালাও", "play music", "play song"),
+            "clean":        ("পিসি ক্লিন", "টেম্প ক্লিন", "সিস্টেম ক্লিন", "ফাইল ক্লিন", "সিস্টেম পরিষ্কার"),
+            "workspace":    ("ওয়ার্কস্পেস খোলো", "কাজ শুরু করো"),
+            "screenshot":   ("স্ক্রিনশট", "স্ক্রিন শট", "ছবি তোলো"),
+            "screenrecord": ("স্ক্রিন রেকর্ড", "ভিডিও রেকর্ড", "record screen", "screen record"),
+            "disk":         ("ডিস্ক চেক", "ডিস্ক স্পেস", "স্টোরেজ চেক"),
+            "battery":      ("ব্যাটারি চেক", "ব্যাটারি কত", "চার্জ কত", "battery check", "battery status"),
+            "processes":    ("প্রসেস দেখাও", "চলমান প্রসেস", "show processes"),
+            "memory":       ("মেমরি চেক", "র‍্যাম চেক", "ram check", "memory status"),
+            "taskmgr":      ("টাস্ক ম্যানেজার",),
+            "wifi":         ("ওয়াইফাই চেক", "ওয়াইফাই দেখাও", "wifi check"),
+            "users":        ("সিস্টেম ইউজার দেখাও", "পিসি ইউজার"),
+            "devices":      ("ডিভাইস দেখাও", "কানেক্টেড ডিভাইস"),
+            "router":       ("রাউটার চেক",),
+            "sing":         ("গান গাও", "গান সোনাও", "গান শোনাও", "sing song", "sing a song"),
+            "play":         ("মিউজিক চালাও", "গান চালাও", "play music", "play song"),
         }
+        q_clean = q.rstrip("।?!.").strip()
         for cmd, words in aliases.items():
-            if q == cmd or any(w in q for w in words):
+            if q_clean == cmd:
+                return cmd
+            if not _is_question and any(w in q_clean for w in words):
+                return cmd
+            # Allow explicit status questions like "ব্যাটারি কত?" or "ডিস্ক স্পেস কত?"
+            if cmd in ("battery", "disk", "memory") and any(w in q_clean for w in words):
                 return cmd
         return query
 
@@ -3020,8 +2996,30 @@ IMPORTANT:
     def process(self, query):
         if query == "__HANDLED__":
             return
-        
-        # Clear any pending speech queue items for low-latency responsiveness
+
+        # ── COMMON-SENSE & USER-PRIORITY GATE (runs first for voice AND typed text) ──
+        _confirmed_execute = False
+        try:
+            from core.common_sense import common_sense
+            cs_res = common_sense.classify_and_route(query)
+            cs_action = cs_res.get("action")
+            if cs_action == "ignore":
+                return
+            elif cs_action == "reply":
+                reply_msg = cs_res["response"]
+                self.after(0, lambda m=reply_msg: self.log("JARVIS", m))
+                save_chat(query, reply_msg)
+                self.speak(reply_msg)
+                return
+            elif cs_action == "execute":
+                query = cs_res["command"]
+                _confirmed_execute = True
+        except Exception as _cs_err:
+            print(f"[COMMON_SENSE] Route note: {_cs_err}")
+
+        # Clear any pending speech queue items for low-latency responsiveness (User Priority!)
+        if hasattr(self, 'voice') and self.voice and getattr(self.voice, 'is_speaking', False):
+            self.voice.stop()
         if hasattr(self, 'speech_queue') and self.speech_queue:
             while not self.speech_queue.empty():
                 try:
@@ -3034,12 +3032,19 @@ IMPORTANT:
         self.core.set_state("thinking")
         if self.face3d: self.face3d.set_state("thinking")
         
-        # Direct Command Routing
+        # Direct Command Routing (only match clean single-word or explicit command prefixes, not questions)
         direct_commands = ["clean", "workspace", "screenshot", "screenrecord", "scan", "ping", "battery", "uptime", "copy", "open", "volume", "processes", "memory", "note", "taskmgr", "lock", "shutdown", "restart", "disk", "explorer", "net", "users", "boost", "android", "kali", "remote", "recon", "virus", "kill", "bin", "brightness", "media", "bot", "share", "wifi", "files", "upload", "port", "payload", "qr", "call", "knowledge", "brainhub", "loginbot", "directchat", "asif", "mouse", "keyboard", "windows", "sing", "play", "music", "gen", "generate"]
-        query_root = query.lower().split(" ", 1)[0]
+        query_clean = query.strip()
+        query_root = query_clean.lower().rstrip("।?!.").split(" ", 1)[0]
+        is_q_like = False
+        try:
+            from core.common_sense import common_sense
+            is_q_like = common_sense.is_question_not_command(query_clean)
+        except Exception:
+            pass
         
-        if query_root in direct_commands:
-            res = f"EXECUTE: {query}"
+        if _confirmed_execute or (query_root in direct_commands and not is_q_like):
+            res = f"EXECUTE: {query_clean.rstrip('।?!.')}"
         else:
             # BRAIN LOGIC WITH ROBUST FALLBACK
             try:
