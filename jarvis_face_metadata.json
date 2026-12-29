@@ -1,47 +1,29 @@
 {
   "fixed": true,
-  "timestamp": "2026-05-11",
-  "optimizations": [
-    "Topology cleaned",
-    "Normals fixed",
-    "Duplicates removed",
-    "Smoothing applied"
+  "version": "2.0",
+  "timestamp": "2026-12-29",
+  "renderer": "Panda3D (engine/face3d_run.py)",
+  "features": [
+    "Fixed triangle winding & smooth vertex normals",
+    "2048x2048 PBR human skin, richly colored lips, eyebrows & cyan-trimmed tech jacket",
+    "Laplacian-smoothed sculpted 3D modern black hairstyle with strand texture",
+    "3D glossy eyeballs with iris, pupil, cyan AI ring & studio catchlight",
+    "3D sculpted upper teeth (rigged to Head) & lower teeth (rigged to Jaw)",
+    "7-bone glTF 2.0 skeleton rigged for Panda3D Actor & WebGL"
   ],
-  "animations": [
-    {
-      "name": "MouthOpen",
-      "type": "shape_key"
-    },
-    {
-      "name": "EyeBlink",
-      "type": "shape_key"
-    },
-    {
-      "name": "HeadShake",
-      "type": "shape_key"
-    }
+  "bones": [
+    "Root",
+    "Head",
+    "Jaw",
+    "Eye_L",
+    "Eye_R",
+    "Eyelid_L",
+    "Eyelid_R"
   ],
   "materials": [
-    {
-      "name": "WhiteCeramic",
-      "type": "metallic_ceramic",
-      "color": [
-        0.95,
-        0.95,
-        0.98
-      ],
-      "roughness": 0.2,
-      "metallic": 0.1
-    },
-    {
-      "name": "CyanGlow",
-      "type": "emissive",
-      "color": [
-        0.0,
-        0.9,
-        1.0
-      ],
-      "emission": 2.0
-    }
+    "HumanSkinPBR",
+    "HairPBR",
+    "RealisticEyePBR",
+    "TeethEnamelPBR"
   ]
 }
