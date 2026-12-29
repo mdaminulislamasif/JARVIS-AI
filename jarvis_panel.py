@@ -270,17 +270,17 @@ class AntigravityCore(ctk.CTkCanvas):
         self.emotion = str(emotion).lower()
 
     def load_avatar(self):
-        """Load 2D PNG avatar sprites for idle, listening, thinking, and speaking states."""
-        state_files = {
-            "idle": _resolve("jarvis_face_2d_idle.png"),
-            "listening": _resolve("jarvis_face_2d_listen.png"),
-            "speaking": _resolve("jarvis_face_2d_talk.png"),
-            "thinking": _resolve("jarvis_face_2d_think.png"),
+        """Load 100%-exact masked 2D face PNG frames for smooth 3-step eye blinking."""
+        blink_files = {
+            "open": _resolve("jarvis_face_masked_open.png"),
+            "half": _resolve("jarvis_face_masked_half.png"),
+            "closed": _resolve("jarvis_face_masked_closed.png"),
         }
         self._state_raw_imgs = {}
         self._state_tk_imgs = {}
+        self._blink_started_at = 0.0
+        self._next_blink_at = time.time() + 2.4
 
-        # Load base fallback image
         try:
             if os.path.exists(FACE_IMAGE_PATH):
                 self.raw_img = Image.open(FACE_IMAGE_PATH).convert("RGBA")
@@ -289,34 +289,55 @@ class AntigravityCore(ctk.CTkCanvas):
         except Exception:
             self.raw_img = None
 
-        for st, fpath in state_files.items():
+        for frame_key, fpath in blink_files.items():
             try:
                 if os.path.exists(fpath):
-                    self._state_raw_imgs[st] = Image.open(fpath).convert("RGBA")
+                    self._state_raw_imgs[frame_key] = Image.open(fpath).convert("RGBA")
                 elif self.raw_img is not None:
-                    self._state_raw_imgs[st] = self.raw_img
+                    self._state_raw_imgs[frame_key] = self.raw_img
             except Exception:
                 if self.raw_img is not None:
-                    self._state_raw_imgs[st] = self.raw_img
+                    self._state_raw_imgs[frame_key] = self.raw_img
 
-        if self.raw_img is None and "idle" in self._state_raw_imgs:
-            self.raw_img = self._state_raw_imgs["idle"]
+        if self.raw_img is None and "open" in self._state_raw_imgs:
+            self.raw_img = self._state_raw_imgs["open"]
 
         self.update_image()
+
+    def _current_blink_frame(self) -> str:
+        """Smooth natural 3-step blink cycle: open -> half (45ms) -> closed (85ms) -> half (45ms) -> open."""
+        now = time.time()
+        if now >= getattr(self, "_next_blink_at", 0.0):
+            self._blink_started_at = now
+            import random
+            # Occasional realistic double-blink (15% chance)
+            if random.random() < 0.15:
+                self._next_blink_at = now + 0.32
+            else:
+                self._next_blink_at = now + random.uniform(2.4, 4.8)
+
+        elapsed = now - getattr(self, "_blink_started_at", 0.0)
+        if 0.0 <= elapsed < 0.045:
+            return "half"
+        elif 0.045 <= elapsed < 0.130:
+            return "closed"
+        elif 0.130 <= elapsed < 0.175:
+            return "half"
+        return "open"
 
     def update_image(self):
         base_size = 216
         pulse = 4 if self.state == "speaking" else 2
         s = int(base_size + pulse * math.sin(self.anim * 3.0))
-        st = self.state if self.state in self._state_raw_imgs else "idle"
-        src = self._state_raw_imgs.get(st, self.raw_img)
+        frame_key = self._current_blink_frame()
+        src = self._state_raw_imgs.get(frame_key, self.raw_img)
         if src is None:
             self.img = None
             return
-        cache_key = (st, s)
+        cache_key = (frame_key, s)
         cached = self._state_tk_imgs.get(cache_key)
         if cached is None:
-            if len(self._state_tk_imgs) > 40:
+            if len(self._state_tk_imgs) > 60:
                 self._state_tk_imgs.clear()
             resized = src.resize((s, s), Image.Resampling.LANCZOS)
             cached = ImageTk.PhotoImage(resized)
@@ -428,8 +449,7 @@ class AntigravityCore(ctk.CTkCanvas):
     def run_anim(self):
         try:
             self.anim += 0.05
-            if self.anim % 0.15 < 0.05:
-                self.update_image()
+            self.update_image()
             self.draw()
         except Exception:
             pass

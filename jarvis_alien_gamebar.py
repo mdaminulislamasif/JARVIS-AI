@@ -224,22 +224,36 @@ class AlienCoreWidget(AlienFloatingWidget):
 
     def _load_sprites(self):
         mapping = {
-            "idle": "jarvis_face_2d_idle.png",
-            "listening": "jarvis_face_2d_listen.png",
-            "speaking": "jarvis_face_2d_talk.png",
-            "thinking": "jarvis_face_2d_think.png",
+            "open": "jarvis_face_masked_open.png",
+            "half": "jarvis_face_masked_half.png",
+            "closed": "jarvis_face_masked_closed.png",
         }
         fallback = os.path.join(BASE_DIR, "jarvis_face.png")
-        for st, fname in mapping.items():
+        for key, fname in mapping.items():
             p = os.path.join(BASE_DIR, fname)
             if not os.path.exists(p):
                 p = fallback
             if os.path.exists(p):
                 try:
                     im = Image.open(p).convert("RGBA").resize((162, 162), Image.Resampling.LANCZOS)
-                    self.tk_sprites[st] = ImageTk.PhotoImage(im)
+                    self.tk_sprites[key] = ImageTk.PhotoImage(im)
                 except Exception:
                     pass
+        self._blink_started_at = 0.0
+        self._next_blink_at = time.time() + 2.2
+
+    def _current_blink_frame(self, now: float) -> str:
+        if now >= self._next_blink_at:
+            self._blink_started_at = now
+            self._next_blink_at = now + (0.32 if random.random() < 0.15 else random.uniform(2.4, 4.8))
+        elapsed = now - self._blink_started_at
+        if 0.0 <= elapsed < 0.045:
+            return "half"
+        elif 0.045 <= elapsed < 0.130:
+            return "closed"
+        elif 0.130 <= elapsed < 0.175:
+            return "half"
+        return "open"
 
     def set_manual_state(self, st: str):
         self.state = st
@@ -306,8 +320,9 @@ class AlienCoreWidget(AlienFloatingWidget):
             gy = cy + 109 * math.sin(ang)
             c.create_text(gx, gy, text=ALIEN_GLYPHS[i], fill=state_col if i % 2 == 0 else t["muted"], font=("Consolas", 9))
 
-        # 2D PNG Avatar with gentle float
-        sprite = self.tk_sprites.get(self.state) or self.tk_sprites.get("idle")
+        # 2D Masked Avatar with smooth 3-frame eye blinking & gentle float
+        blink_key = self._current_blink_frame(now)
+        sprite = self.tk_sprites.get(blink_key) or self.tk_sprites.get("open")
         float_y = 3.0 * math.sin(phase * 2.4)
         if sprite:
             c.create_image(cx, cy + float_y, image=sprite)
