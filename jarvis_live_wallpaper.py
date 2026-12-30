@@ -32,30 +32,76 @@ PID_FILE = os.path.join(BASE_DIR, "live_wallpaper.pid")
 
 
 # ---------------------------------------------------------------------------
-# Win32 WorkerW Desktop Embedding (places window behind desktop icons!)
+# Win32 WorkerW Desktop Embedding (Windows 10 + Windows 11 24H2/25H2 build 26100+)
 # ---------------------------------------------------------------------------
-def attach_to_windows_desktop(hwnd: int) -> bool:
-    """Embed hwnd inside Windows Progman/WorkerW layer behind desktop icons."""
+LOG_FILE = os.path.join(BASE_DIR, "live_wallpaper.log")
+
+
+def _log(msg: str):
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(f"[{time.strftime('%H:%M:%S')}] {msg}\n")
+    except Exception:
+        pass
+
+
+def attach_to_windows_desktop(hwnd: int, sw: int, sh: int) -> bool:
+    """Embed hwnd directly BEHIND Windows desktop icons on both Win10 and Win11 24H2/25H2."""
     if sys.platform != "win32":
         return False
     try:
         user32 = ctypes.windll.user32
         progman = user32.FindWindowW("Progman", None)
         if not progman:
+            _log("Progman not found")
             return False
 
-        # Ask Progman to spawn the WorkerW behind desktop icons
+        # Trigger Windows to spawn/ensure WorkerW layer
         result = ctypes.c_ulong(0)
         user32.SendMessageTimeoutW(
             progman,
             0x052C,
             0x0000000D,
             0x00000001,
-            0x0000,  # SMTO_NORMAL
+            0x0000,
             1000,
             ctypes.byref(result),
         )
 
+        # Strip WS_POPUP (0x80000000) before setting WS_CHILD (0x40000000)!
+        # Having both WS_POPUP and WS_CHILD makes Win32 hide the window inside WorkerW.
+        GWL_STYLE = -16
+        GWL_EXSTYLE = -20
+        WS_POPUP = 0x80000000
+        WS_CHILD = 0x40000000
+        WS_VISIBLE = 0x10000000
+        WS_CLIPSIBLINGS = 0x04000000
+        WS_EX_NOACTIVATE = 0x08000000
+        WS_EX_TOOLWINDOW = 0x00000080
+        SWP_NOACTIVATE = 0x0010
+        SWP_SHOWWINDOW = 0x0040
+        SWP_NOZORDER = 0x0004
+        SW_SHOW = 5
+
+        style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+        new_style = (style & ~WS_POPUP) | WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS
+        user32.SetWindowLongW(hwnd, GWL_STYLE, new_style)
+
+        exstyle = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, exstyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+
+        # Check Windows 11 24H2/25H2 (build 26100/26300+) layout FIRST:
+        # SHELLDLL_DefView is a direct child of Progman!
+        defview_in_progman = user32.FindWindowExW(progman, 0, "SHELLDLL_DefView", None)
+        if defview_in_progman:
+            user32.SetParent(hwnd, progman)
+            # Place hwnd directly BEHIND SHELLDLL_DefView (icons) and ABOVE static WorkerW!
+            user32.SetWindowPos(hwnd, defview_in_progman, 0, 0, sw, sh, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+            user32.ShowWindow(hwnd, SW_SHOW)
+            _log(f"Attached Win11-24H2+ mode: parent=Progman({hex(progman)}), behind=DefView({hex(defview_in_progman)})")
+            return True
+
+        # Classic Windows 10 / Win11 23H2 layout: SHELLDLL_DefView inside top-level WorkerW
         workerw_holder = [0]
         WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -69,24 +115,13 @@ def attach_to_windows_desktop(hwnd: int) -> bool:
 
         user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
         target_parent = workerw_holder[0] or progman
-
-        # Make window a child of WorkerW and remove taskbar/frame styles
-        GWL_STYLE = -16
-        GWL_EXSTYLE = -20
-        WS_CHILD = 0x40000000
-        WS_VISIBLE = 0x10000000
-        WS_EX_NOACTIVATE = 0x08000000
-        WS_EX_TOOLWINDOW = 0x00000080
-
-        style = user32.GetWindowLongW(hwnd, GWL_STYLE)
-        user32.SetWindowLongW(hwnd, GWL_STYLE, (style | WS_CHILD | WS_VISIBLE))
-        exstyle = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, (exstyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE))
-
         user32.SetParent(hwnd, target_parent)
+        user32.SetWindowPos(hwnd, 0, 0, 0, sw, sh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW)
+        user32.ShowWindow(hwnd, SW_SHOW)
+        _log(f"Attached Classic mode: parent={hex(target_parent)}")
         return True
     except Exception as e:
-        print(f"[WALLPAPER] WorkerW attach fallback: {e}")
+        _log(f"WorkerW attach error: {e}")
         return False
 
 
@@ -186,15 +221,14 @@ class LiveWallpaperApp:
             self.eq_bars.append((bid, bx))
 
         # Attach behind Windows desktop icons once window handle is realized
-        self.root.update_idletasks()
+        self.root.update()
         hwnd = self.root.winfo_id()
-        # In Tk, parent of winfo_id() for overrideredirect is the actual top-level HWND
         try:
             parent_hwnd = ctypes.windll.user32.GetParent(hwnd) or hwnd
         except Exception:
             parent_hwnd = hwnd
-        attached = attach_to_windows_desktop(parent_hwnd)
-        print(f"[WALLPAPER] Started ({self.sw}x{self.sh}), WorkerW embedded={attached}")
+        attached = attach_to_windows_desktop(parent_hwnd, self.sw, self.sh)
+        _log(f"Started ({self.sw}x{self.sh}), hwnd={hex(parent_hwnd)}, attached={attached}")
 
         self.phase = 0.0
         self.last_sys_poll = 0.0
