@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-echo Stopping all JARVIS Live Wallpaper processes...
+echo [1/3] Stopping JARVIS Live Wallpaper...
 
 if exist "%~dp0live_wallpaper.pid" (
     set /p WP_PID=<"%~dp0live_wallpaper.pid"
@@ -10,6 +10,11 @@ if exist "%~dp0live_wallpaper.pid" (
 )
 
 powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*jarvis_live_wallpaper.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
-RUNDLL32.EXE user32.dll,UpdatePerUserSystemParameters 1, True >nul 2>&1
-echo [OK] Desktop restored and JARVIS Live Wallpaper stopped!
+
+echo [2/3] Refreshing Windows Explorer (restoring all desktop icons & right-click)...
+taskkill /f /im explorer.exe >nul 2>&1
+timeout /t 1 /nobreak >nul
+start explorer.exe
+
+echo [3/3] Done! All desktop icons, apps, and right-click are restored.
 timeout /t 2 >nul
