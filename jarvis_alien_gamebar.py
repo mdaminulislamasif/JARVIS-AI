@@ -303,29 +303,24 @@ class AlienCoreWidget(AlienFloatingWidget):
             c.create_line(x0, y0, x0 + dx, y0, fill=t["dim"], width=2)
             c.create_line(x0, y0, x0, y0 + dy, fill=t["dim"], width=2)
 
-        # Counter-rotating alien orbital arcs
-        r1 = 92 + 3 * math.sin(phase * 2.2)
-        r2 = 102 + 2 * math.cos(phase * 1.5)
-        a1 = (phase * 48) % 360
-        a2 = (-phase * 32) % 360
-        c.create_oval(cx - r1, cy - r1, cx + r1, cy + r1, outline=t["dim"], width=1, dash=(3, 5))
-        c.create_arc(cx - r2, cy - r2, cx + r2, cy + r2, start=a1, extent=65, style="arc", outline=state_col, width=2)
-        c.create_arc(cx - r2, cy - r2, cx + r2, cy + r2, start=a1 + 180, extent=65, style="arc", outline=state_col, width=2)
-        c.create_arc(cx - (r1 - 4), cy - (r1 - 4), cx + (r1 - 4), cy + (r1 - 4), start=a2, extent=40, style="arc", outline=t["accent2"], width=2)
+        # Rock-steady concentric alien rings (fixed radii, zero bouncing!)
+        r1 = 88
+        r2 = 97
+        c.create_oval(cx - r1, cy - r1, cx + r1, cy + r1, outline=state_col, width=2)
+        c.create_oval(cx - r2, cy - r2, cx + r2, cy + r2, outline=t["dim"], width=1, dash=(3, 5))
 
-        # Orbiting alien glyphs
+        # Fixed alien corner glyphs (steady, no wobble)
         for i in range(6):
-            ang = phase * 0.55 + i * (math.pi / 3.0)
-            gx = cx + 109 * math.cos(ang)
-            gy = cy + 109 * math.sin(ang)
+            ang = i * (math.pi / 3.0)
+            gx = cx + 107 * math.cos(ang)
+            gy = cy + 107 * math.sin(ang)
             c.create_text(gx, gy, text=ALIEN_GLYPHS[i], fill=state_col if i % 2 == 0 else t["muted"], font=("Consolas", 9))
 
-        # 2D Masked Avatar with smooth 3-frame eye blinking & gentle float
+        # 2D Masked Avatar completely steady at fixed center (smooth eye blinking only!)
         blink_key = self._current_blink_frame(now)
         sprite = self.tk_sprites.get(blink_key) or self.tk_sprites.get("open")
-        float_y = 3.0 * math.sin(phase * 2.4)
         if sprite:
-            c.create_image(cx, cy + float_y, image=sprite)
+            c.create_image(cx, cy, image=sprite)
 
         # Live 2D Audio Equalizer Waveform at bottom
         bars = 15

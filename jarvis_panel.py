@@ -326,9 +326,8 @@ class AntigravityCore(ctk.CTkCanvas):
         return "open"
 
     def update_image(self):
-        base_size = 216
-        pulse = 4 if self.state == "speaking" else 2
-        s = int(base_size + pulse * math.sin(self.anim * 3.0))
+        # Fixed exact size (no resizing jitter or bouncing)
+        s = 216
         frame_key = self._current_blink_frame()
         src = self._state_raw_imgs.get(frame_key, self.raw_img)
         if src is None:
@@ -337,8 +336,6 @@ class AntigravityCore(ctk.CTkCanvas):
         cache_key = (frame_key, s)
         cached = self._state_tk_imgs.get(cache_key)
         if cached is None:
-            if len(self._state_tk_imgs) > 60:
-                self._state_tk_imgs.clear()
             resized = src.resize((s, s), Image.Resampling.LANCZOS)
             cached = ImageTk.PhotoImage(resized)
             self._state_tk_imgs[cache_key] = cached
@@ -350,14 +347,12 @@ class AntigravityCore(ctk.CTkCanvas):
     def draw(self):
         self.delete("all")
         cx, cy = 150, 150
-        persp_y = 0.88
 
-        # 0. Premium pulsing Cyber Cyan HUD Ring during booting
+        # 0. Clean Cyber Cyan HUD Ring during booting
         is_booting = time.time() < getattr(self, "boot_flash_until", 0.0)
         if is_booting:
             self.configure(bg="#02050A")
-            p = 100 + 15 * math.sin(time.time() * 8)
-            self.create_oval(cx - p, cy - p * persp_y, cx + p, cy + p * persp_y, outline="#00F3FF", width=2)
+            self.create_oval(cx - 112, cy - 112, cx + 112, cy + 112, outline="#00F3FF", width=2)
             self.create_text(cx, cy, text="INITIALIZING JARVIS...", fill="#00F3FF", font=("Courier New", 14, "bold"))
             return
         else:
@@ -383,60 +378,39 @@ class AntigravityCore(ctk.CTkCanvas):
         elif self.state == "speaking":
             color = "#FF3131"
 
-        # 1. Outer Pulsing HUD Rings
-        p1 = 118 + 6 * math.sin(self.anim * 2.0)
-        p2 = 132 + 4 * math.cos(self.anim * 1.5)
-        p3 = 143 + 3 * math.sin(self.anim * 3.5)
+        # 1. Rock-steady Circular HUD Rings (fixed radii, zero bouncing/wobble!)
+        self.create_oval(cx - 114, cy - 114, cx + 114, cy + 114, outline=color, width=2)
+        self.create_oval(cx - 124, cy - 124, cx + 124, cy + 124, outline=color, width=1, dash=(3, 5))
+        self.create_oval(cx - 134, cy - 134, cx + 134, cy + 134, outline=color, width=1)
 
-        self.create_oval(cx - p1, cy - p1 * persp_y, cx + p1, cy + p1 * persp_y, outline=color, width=1, dash=(2, 4))
-        self.create_oval(cx - p2, cy - p2 * persp_y, cx + p2, cy + p2 * persp_y, outline=color, width=2)
-        self.create_oval(cx - p3, cy - p3 * persp_y, cx + p3, cy + p3 * persp_y, outline=color, width=1)
-
-        # Rotating Cyber Arcs
-        start_ang = (self.anim * 55) % 360
-        self.create_arc(cx - 125, cy - 125 * persp_y, cx + 125, cy + 125 * persp_y, outline=color, width=3, start=start_ang, extent=55, style="arc")
-        self.create_arc(cx - 125, cy - 125 * persp_y, cx + 125, cy + 125 * persp_y, outline=color, width=3, start=start_ang + 180, extent=55, style="arc")
-
-        # Orbital Data Nodes
-        for i in range(8):
-            ang = (self.anim * 0.7) + (i * 45 * (math.pi / 180))
-            r = 144 + 4 * math.sin(self.anim * 3 + i)
-            x, y = cx + r * math.cos(ang), cy + r * math.sin(ang) * persp_y
-            self.create_oval(x - 2, y - 2, x + 2, y + 2, fill=color, outline=color)
-
-        # 2. Draw 2D PNG Avatar Sprite (clean, unobstructed!)
+        # 2. Draw 2D PNG Avatar Sprite (completely steady, fixed center, smooth blinking only!)
         if self.img:
-            off_y = 3.5 * math.sin(self.anim * 2.0)
-            self.create_image(cx, cy + off_y, image=self.img)
-            self._draw_face_overlays(cx, cy + off_y, color)
+            self.create_image(cx, cy, image=self.img)
+            self._draw_face_overlays(cx, cy, color)
         else:
             self.create_text(cx, cy, text="NO_FACE", fill=color, font=("Courier New", 20, "bold"))
 
     def _draw_face_overlays(self, cx, cy, color):
-        """Clean 2D HUD voice equalizer & status indicator around the 2D PNG avatar."""
-        # Subtle cyber scanline shimmer
-        scan_y = cy - 95 + (self.anim * 85 % 190)
-        self.create_line(cx - 82, scan_y, cx + 82, scan_y, fill=color, width=1, dash=(2, 6))
-
-        # Dynamic 2D Audio Equalizer Waveform at bottom rim when speaking/listening/thinking
+        """Clean, steady 2D HUD voice equalizer & status indicator below the avatar."""
+        # Dynamic 2D Audio Equalizer Waveform at bottom rim only when active
         if self.state in ("speaking", "listening", "thinking"):
             self._mouth_phase += 0.35 if self.state == "speaking" else 0.18
             bar_count = 13
             spacing = 9
             start_x = cx - ((bar_count - 1) * spacing) / 2.0
-            base_y = cy + 96
+            base_y = cy + 104
             for i in range(bar_count):
                 center_weight = 1.0 - abs(i - (bar_count - 1) / 2.0) / ((bar_count - 1) / 2.0 + 0.5)
                 if self.state == "speaking":
-                    amp = 4 + 16 * center_weight * (0.5 + 0.5 * math.sin(self._mouth_phase * 1.4 + i * 0.75))
+                    amp = 4 + 14 * center_weight * (0.5 + 0.5 * math.sin(self._mouth_phase * 1.4 + i * 0.75))
                 elif self.state == "listening":
-                    amp = 3 + 10 * center_weight * (0.5 + 0.5 * math.sin(self._mouth_phase + i * 0.5))
+                    amp = 3 + 9 * center_weight * (0.5 + 0.5 * math.sin(self._mouth_phase + i * 0.5))
                 else:
-                    amp = 3 + 7 * (0.5 + 0.5 * math.sin(self._mouth_phase * 1.2 + i * 0.9))
+                    amp = 3 + 6 * (0.5 + 0.5 * math.sin(self._mouth_phase * 1.2 + i * 0.9))
                 bx = start_x + i * spacing
                 self.create_line(bx, base_y - amp, bx, base_y + amp * 0.4, fill=color, width=3)
 
-        # Clean HUD status pill label at bottom
+        # Clean HUD status label at bottom
         label_map = {
             "idle": "2D CORE :: ONLINE",
             "listening": "2D CORE :: LISTENING",
@@ -444,7 +418,7 @@ class AntigravityCore(ctk.CTkCanvas):
             "speaking": "2D CORE :: SPEAKING",
         }
         status_txt = label_map.get(self.state, "2D CORE :: ONLINE")
-        self.create_text(cx, cy + 126, text=status_txt, fill=color, font=("Courier New", 9, "bold"))
+        self.create_text(cx, cy + 144, text=status_txt, fill=color, font=("Courier New", 9, "bold"))
 
     def run_anim(self):
         try:
